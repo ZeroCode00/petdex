@@ -1,7 +1,7 @@
 #![cfg_attr(not(target_os = "windows"), allow(dead_code))]
 
 use crate::win32_host::{
-    WorkArea, CMD_CYCLE_STATE, CMD_OPEN_SETTINGS, CMD_QUIT, CMD_RESET_POSITION,
+    WorkArea, CMD_CYCLE_STATE, CMD_OPEN_SETTINGS, CMD_OPEN_USAGE, CMD_QUIT, CMD_RESET_POSITION,
     CMD_SEND_TEST_BUBBLE, CMD_SHUFFLE_PET, CMD_TOGGLE_FOCUS_MODE, CMD_TOGGLE_TOPMOST,
 };
 
@@ -61,6 +61,11 @@ pub fn build_default_menu_entries(always_on_top: bool, focus_mode: bool) -> Vec<
         PopupMenuEntry::Item {
             command_id: CMD_OPEN_SETTINGS,
             label: "Settings...",
+            checked: false,
+        },
+        PopupMenuEntry::Item {
+            command_id: CMD_OPEN_USAGE,
+            label: "用量统计",
             checked: false,
         },
         PopupMenuEntry::Item {
@@ -926,13 +931,13 @@ mod tests {
     #[test]
     fn popup_menu_layout_hit_tests_items_and_skips_separators_and_padding() {
         let entries = build_default_menu_entries(true, false);
-        assert_eq!(entries.len(), 11);
+        assert_eq!(entries.len(), 12);
 
         let layout = compute_menu_layout(&entries);
         assert_eq!(layout.width, POPUP_MENU_WIDTH);
         assert_eq!(
             layout.height,
-            POPUP_PADDING_Y * 2 + 8 * POPUP_ITEM_HEIGHT + 3 * POPUP_SEPARATOR_HEIGHT
+            POPUP_PADDING_Y * 2 + 9 * POPUP_ITEM_HEIGHT + 3 * POPUP_SEPARATOR_HEIGHT
         );
 
         // Outside bounds and outer padding return None.
@@ -947,20 +952,21 @@ mod tests {
 
         // First item ("Settings...") hit.
         assert_eq!(layout.hit_test(40, POPUP_PADDING_Y + 10), Some(0));
-        // Second item ("Shuffle Pet") hit.
+        // The second item opens the native usage panel.
         assert_eq!(
             layout.hit_test(40, POPUP_PADDING_Y + POPUP_ITEM_HEIGHT + 10),
             Some(1)
         );
-        // First separator (index 2) is not clickable.
-        let sep_y = POPUP_PADDING_Y + 2 * POPUP_ITEM_HEIGHT + 4;
+        assert!(matches!(entries[1], PopupMenuEntry::Item { command_id: CMD_OPEN_USAGE, .. }));
+        // First separator (index 3) is not clickable.
+        let sep_y = POPUP_PADDING_Y + 3 * POPUP_ITEM_HEIGHT + 4;
         assert_eq!(layout.hit_test(40, sep_y), None);
 
-        // "Always on Top" (index 3) is checked and clickable.
-        let topmost_y = POPUP_PADDING_Y + 2 * POPUP_ITEM_HEIGHT + POPUP_SEPARATOR_HEIGHT + 12;
-        assert_eq!(layout.hit_test(40, topmost_y), Some(3));
+        // "Always on Top" is checked and clickable.
+        let topmost_y = POPUP_PADDING_Y + 3 * POPUP_ITEM_HEIGHT + POPUP_SEPARATOR_HEIGHT + 12;
+        assert_eq!(layout.hit_test(40, topmost_y), Some(4));
         assert_eq!(
-            entries[3],
+            entries[4],
             PopupMenuEntry::Item {
                 command_id: CMD_TOGGLE_TOPMOST,
                 label: "Always on Top",
@@ -968,11 +974,11 @@ mod tests {
             }
         );
 
-        // Last item ("Quit Petdex", index 10) hit.
-        let quit_rect = layout.rects[10];
+        // Last item ("Quit Petdex") hit.
+        let quit_rect = layout.rects[11];
         assert_eq!(
             layout.hit_test(quit_rect.left + 10, quit_rect.top + 10),
-            Some(10)
+            Some(11)
         );
     }
 

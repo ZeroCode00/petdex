@@ -149,6 +149,8 @@ fn config_root_for(home: &Path, agent: CodingAgent) -> PathBuf {
         CodingAgent::Omp => home.join(".omp"),
         CodingAgent::Hermes => home.join(".hermes"),
         CodingAgent::Dsh => home.join("Library").join("Application Support").join("DSH"),
+        CodingAgent::Antigravity => home.join(".gemini").join("antigravity"),
+        CodingAgent::ZCode => home.join(".zcode"),
     }
 }
 
@@ -623,7 +625,9 @@ pub fn detect_agent_status_in(home: &Path, agent: CodingAgent) -> AgentInstallSt
         | CodingAgent::KimiCode
         | CodingAgent::CodeBuddy
         | CodingAgent::Omp
-        | CodingAgent::Dsh => {
+        | CodingAgent::Dsh
+        | CodingAgent::Antigravity
+        | CodingAgent::ZCode => {
             if config_root_for(home, agent).exists() {
                 AgentInstallStatus::Detected
             } else {
@@ -662,7 +666,9 @@ pub fn connect_agent_in(home: &Path, agent: CodingAgent) -> io::Result<bool> {
         | CodingAgent::KimiCode
         | CodingAgent::CodeBuddy
         | CodingAgent::Omp
-        | CodingAgent::Dsh => Ok(false),
+        | CodingAgent::Dsh
+        | CodingAgent::Antigravity
+        | CodingAgent::ZCode => Ok(false),
     }
 }
 
@@ -681,7 +687,9 @@ pub fn disconnect_agent_in(home: &Path, agent: CodingAgent) -> io::Result<bool> 
         | CodingAgent::KimiCode
         | CodingAgent::CodeBuddy
         | CodingAgent::Omp
-        | CodingAgent::Dsh => Ok(false),
+        | CodingAgent::Dsh
+        | CodingAgent::Antigravity
+        | CodingAgent::ZCode => Ok(false),
     }
 }
 

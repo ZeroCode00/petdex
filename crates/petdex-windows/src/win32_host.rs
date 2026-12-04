@@ -50,6 +50,7 @@ pub const CMD_SHUFFLE_PET: usize = 1005;
 pub const CMD_TOGGLE_FOCUS_MODE: usize = 1006;
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub const CMD_SEND_TEST_BUBBLE: usize = 1007;
+pub const CMD_OPEN_USAGE: usize = 1008;
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub const CMD_PET_BASE: usize = 2000;
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
@@ -912,6 +913,13 @@ impl Win32PetHost {
     #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
     pub fn toggle_agent_hook(&self, agent: CodingAgent) -> std::io::Result<bool> {
         let status = petdex_core::hook_installer::detect_agent_status(agent);
+        #[cfg(windows)]
+        if agent == CodingAgent::Codex
+            && crate::codex_activity::is_watching()
+            && status != petdex_core::hook_installer::AgentInstallStatus::Connected
+        {
+            return Ok(false);
+        }
         if status == petdex_core::hook_installer::AgentInstallStatus::Connected {
             petdex_core::hook_installer::disconnect_agent(agent)
         } else {
@@ -956,11 +964,14 @@ impl Win32PetHost {
         frame
     }
 
-    pub fn run(&mut self) {
+    pub fn run(&mut self, show_usage: bool) {
         self.step(self.config.tick_interval_ms);
-        platform::run_host_loop(self);
+        platform::run_host_loop(self, show_usage);
     }
 }
+
+#[cfg(windows)]
+pub use platform::request_existing_window;
 
 fn now_ms() -> u64 {
     SystemTime::now()
@@ -980,7 +991,7 @@ mod platform {
     use super::{
         compute_bottom_right_placement, compute_resized_bottom_center_placement, now_ms,
         Win32PetHost, WindowPlacement, WorkArea, CMD_AGENT_BASE, CMD_CYCLE_STATE,
-        CMD_OPEN_SETTINGS, CMD_PET_BASE, CMD_QUIT, CMD_RESET_POSITION, CMD_SEND_TEST_BUBBLE,
+        CMD_OPEN_SETTINGS, CMD_OPEN_USAGE, CMD_PET_BASE, CMD_QUIT, CMD_RESET_POSITION, CMD_SEND_TEST_BUBBLE,
         CMD_SHUFFLE_PET, CMD_TOGGLE_FOCUS_MODE, CMD_TOGGLE_TOPMOST, WM_PETDEX_SYNC_SCALE,
         WM_PETDEX_SYNC_TOPMOST, WM_PETDEX_SYNC_VISUALS,
     };
@@ -998,6 +1009,7 @@ mod platform {
 
     const CS_HREDRAW: u32 = 0x0002;
     const CS_VREDRAW: u32 = 0x0001;
+    const CS_DBLCLKS: u32 = 0x0008;
     const WS_POPUP: u32 = 0x8000_0000;
     const WS_VISIBLE: u32 = 0x1000_0000;
     const SW_SHOW: i32 = 5;
@@ -1045,6 +1057,7 @@ mod platform {
 
     const TIMER_ID: usize = 1;
     const TRAY_ICON_ID: u32 = 1;
+    const HOST_CLASS: &str = "PetdexWin32LayeredHost";
 
     #[repr(C)]
     #[derive(Clone, Copy)]
@@ -1170,6 +1183,8 @@ mod platform {
 
     #[link(name = "user32")]
     extern "system" {
+        fn FindWindowW(class_name: *const u16, window_name: *const u16) -> Hwnd;
+        fn PostMessageW(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -> i32;
         fn RegisterClassExW(lpwcx: *const WndClassExW) -> u16;
         fn UnregisterClassW(lp_class_name: *const u16, h_instance: Hinstance) -> i32;
         fn CreateWindowExW(
@@ -1534,6 +1549,13 @@ mod platform {
                 }
                 0
             }
+            WM_LBUTTONDBLCLK => {
+                if !host_ptr.is_null() {
+                    (*host_ptr).popup_menu_mut().dismiss();
+                    crate::usage_panel::open(hwnd);
+                }
+                0
+            }
             WM_MOUSEMOVE => {
                 if !host_ptr.is_null() {
                     let host = &mut *host_ptr;
@@ -1581,6 +1603,7 @@ mod platform {
             WM_MOVE => {
                 if !host_ptr.is_null() {
                     sync_bubble(hwnd, &mut *host_ptr, 0.0);
+                    crate::usage_panel::follow_pet(hwnd);
                 }
                 0
             }
@@ -1609,6 +1632,7 @@ mod platform {
                         CMD_OPEN_SETTINGS => {
                             open_settings_window(hwnd, host_ptr);
                         }
+                        CMD_OPEN_USAGE => crate::usage_panel::open(hwnd),
                         CMD_SHUFFLE_PET => {
                             if host.shuffle_pet().is_some() {
                                 present_pet_frame(hwnd, host);
@@ -1729,6 +1753,7 @@ mod platform {
                 0
             }
             WM_DESTROY => {
+                crate::usage_panel::close();
                 if !host_ptr.is_null() {
                     (*host_ptr).popup_menu_mut().destroy();
                     (*host_ptr).settings_window_mut().destroy();
@@ -1743,15 +1768,29 @@ mod platform {
         }
     }
 
-    pub fn run_host_loop(host: &mut Win32PetHost) {
-        let class_name = wide_null("PetdexWin32LayeredHost");
+    pub fn request_existing_window(show_usage: bool) -> bool {
+        let class_name = wide_null(HOST_CLASS);
+        unsafe {
+            let hwnd = FindWindowW(class_name.as_ptr(), null());
+            if hwnd.is_null() {
+                return false;
+            }
+            if show_usage {
+                PostMessageW(hwnd, WM_COMMAND, CMD_OPEN_USAGE, 0);
+            }
+            true
+        }
+    }
+
+    pub fn run_host_loop(host: &mut Win32PetHost, show_usage: bool) {
+        let class_name = wide_null(HOST_CLASS);
         let window_title = wide_null("Petdex");
 
         unsafe {
             let h_instance = GetModuleHandleW(null());
             let wc = WndClassExW {
                 cb_size: size_of::<WndClassExW>() as u32,
-                style: CS_HREDRAW | CS_VREDRAW,
+                style: CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS,
                 lpfn_wnd_proc: wnd_proc,
                 cb_cls_extra: 0,
                 cb_wnd_extra: 0,
@@ -1801,6 +1840,15 @@ mod platform {
             present_pet_frame(hwnd, host);
             sync_bubble(hwnd, host, 0.0);
             ShowWindow(hwnd, SW_SHOW);
+            if show_usage {
+                crate::usage_panel::open(hwnd);
+            }
+            let _activity = [
+                crate::codex_activity::watch(host.coordinator.clone()),
+                crate::antigravity_activity::watch(host.coordinator.clone()),
+                crate::dsh_activity::watch(host.coordinator.clone()),
+                crate::zcode_activity::watch(host.coordinator.clone()),
+            ];
 
             eprintln!(
                 "petdex-windows: Win32 host ready (ex_style=0x{:08x}, pos={},{} size={}x{}, hook=127.0.0.1:{}, state={}, pets={})",
@@ -1816,6 +1864,9 @@ mod platform {
 
             let mut msg: Msg = zeroed();
             while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
+                if crate::usage_panel::handle_dialog_message((&mut msg as *mut Msg).cast()) {
+                    continue;
+                }
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
@@ -1829,7 +1880,7 @@ mod platform {
 mod platform {
     use super::Win32PetHost;
 
-    pub fn run_host_loop(host: &mut Win32PetHost) {
+    pub fn run_host_loop(host: &mut Win32PetHost, _show_usage: bool) {
         let frame = host.last_frame();
         let rect = host.current_frame_rect();
         eprintln!(

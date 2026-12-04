@@ -4,7 +4,7 @@ pub mod attention;
 pub mod ffi;
 pub mod hook_installer;
 pub mod hook_server;
-mod json;
+pub mod json;
 pub mod reconcile;
 pub mod runtime_token;
 

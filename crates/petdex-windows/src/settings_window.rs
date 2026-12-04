@@ -678,7 +678,7 @@ mod platform {
     use std::sync::mpsc::{self, Receiver};
     use std::thread;
 
-    use petdex_core::hook_installer::detect_agent_status;
+    use petdex_core::{detect_agent_status, AgentInstallStatus, CodingAgent};
 
     use super::{
         agent_action_label, agent_status_text, default_pets_folder, SettingsState,
@@ -909,6 +909,7 @@ mod platform {
         fn SetWindowTextW(hwnd: Hwnd, lp_string: *const u16) -> i32;
         fn GetWindowTextW(hwnd: Hwnd, lp_string: *mut u16, n_max_count: i32) -> i32;
         fn GetDlgItem(h_dlg: Hwnd, n_id_dlg_item: i32) -> Hwnd;
+        fn EnableWindow(hwnd: Hwnd, enable: i32) -> i32;
         fn GetClientRect(hwnd: Hwnd, lp_rect: *mut Rect) -> i32;
         fn FillRect(hdc: Hdc, lprc: *const Rect, hbr: Hbrush) -> i32;
         fn InvalidateRect(hwnd: Hwnd, lp_rect: *const Rect, b_erase: i32) -> i32;
@@ -1916,6 +1917,18 @@ mod platform {
     unsafe fn refresh_agents_ui(hwnd: Hwnd) {
         for (idx, agent) in SETTINGS_AGENTS.iter().enumerate() {
             let status = detect_agent_status(*agent);
+            let button = GetDlgItem(hwnd, (ID_AGENT_BTN_BASE + idx) as i32);
+            let local_journal = *agent == CodingAgent::Codex
+                && crate::codex_activity::is_watching()
+                && status != AgentInstallStatus::Connected;
+            if !button.is_null() {
+                EnableWindow(button, i32::from(!local_journal));
+            }
+            if local_journal {
+                set_item_text(hwnd, ID_AGENT_STATUS_BASE + idx, "本地会话已接入");
+                set_item_text(hwnd, ID_AGENT_BTN_BASE + idx, "自动");
+                continue;
+            }
             set_item_text(hwnd, ID_AGENT_STATUS_BASE + idx, agent_status_text(status));
             set_item_text(hwnd, ID_AGENT_BTN_BASE + idx, agent_action_label(status));
         }

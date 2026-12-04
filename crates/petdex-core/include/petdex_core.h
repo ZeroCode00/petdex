@@ -41,7 +41,9 @@ enum PetdexAgent {
     PETDEX_AGENT_CODEBUDDY = 6,
     PETDEX_AGENT_OMP = 7,
     PETDEX_AGENT_HERMES = 8,
-    PETDEX_AGENT_DSH = 9
+    PETDEX_AGENT_DSH = 9,
+    PETDEX_AGENT_ANTIGRAVITY = 10,
+    PETDEX_AGENT_ZCODE = 11
 };
 
 enum PetdexSessionStatus {

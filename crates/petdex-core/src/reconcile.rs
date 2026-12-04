@@ -53,6 +53,39 @@ impl fmt::Display for ReconcileError {
 
 impl std::error::Error for ReconcileError {}
 
+/// Read the animation state from an actual Codex root-turn journal event.
+pub fn parse_codex_lifecycle(line: &str) -> Option<SessionStatus> {
+    if ![
+        "\"task_started\"",
+        "\"task_complete\"",
+        "\"turn_aborted\"",
+        "\"task_failed\"",
+    ]
+    .iter()
+    .any(|marker| line.contains(marker))
+    {
+        return None;
+    }
+    let row = parse_json(line).ok()?;
+    if row.get_str("type")? != "event_msg" {
+        return None;
+    }
+    let payload = row.get("payload")?;
+    if let (Some(turn), Some(root)) = (payload.get_str("turn_id"), payload.get_str("root_turn_id"))
+    {
+        if turn != root {
+            return None;
+        }
+    }
+    match payload.get_str("type")? {
+        "task_started" => Some(SessionStatus::Running),
+        "task_complete" => Some(SessionStatus::Completed),
+        "turn_aborted" => Some(SessionStatus::Idle),
+        "task_failed" => Some(SessionStatus::Failed),
+        _ => None,
+    }
+}
+
 pub fn reconcile_file(agent: CodingAgent, path: &Path) -> Result<ReconciledSession, ReconcileError> {
     let content = fs::read_to_string(path).map_err(|e| ReconcileError::Io(e.to_string()))?;
     match agent {

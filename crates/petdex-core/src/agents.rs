@@ -11,6 +11,8 @@ pub enum CodingAgent {
     Omp = 7,
     Hermes = 8,
     Dsh = 9,
+    Antigravity = 10,
+    ZCode = 11,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,7 +66,7 @@ impl AgentAdapter for StaticAgentAdapter {
 }
 
 impl CodingAgent {
-    pub const COUNT: usize = 10;
+    pub const COUNT: usize = 12;
 
     pub const ALL: [CodingAgent; Self::COUNT] = [
         CodingAgent::ClaudeCode,
@@ -77,6 +79,8 @@ impl CodingAgent {
         CodingAgent::Omp,
         CodingAgent::Hermes,
         CodingAgent::Dsh,
+        CodingAgent::Antigravity,
+        CodingAgent::ZCode,
     ];
 
     pub const fn spec(self) -> AgentSpec {
@@ -151,6 +155,20 @@ impl CodingAgent {
                 default_config_rel_path: "Library/Application Support/DSH",
                 supports_durable_recovery: false,
             },
+            CodingAgent::Antigravity => AgentSpec {
+                agent: CodingAgent::Antigravity,
+                slug: "antigravity",
+                display_name: "Antigravity",
+                default_config_rel_path: ".gemini/config/hooks.json",
+                supports_durable_recovery: false,
+            },
+            CodingAgent::ZCode => AgentSpec {
+                agent: CodingAgent::ZCode,
+                slug: "zcode",
+                display_name: "ZCode",
+                default_config_rel_path: ".zcode/cli/config.json",
+                supports_durable_recovery: false,
+            },
         }
     }
 
@@ -166,6 +184,8 @@ impl CodingAgent {
             7 => Some(CodingAgent::Omp),
             8 => Some(CodingAgent::Hermes),
             9 => Some(CodingAgent::Dsh),
+            10 => Some(CodingAgent::Antigravity),
+            11 => Some(CodingAgent::ZCode),
             _ => None,
         }
     }
@@ -182,6 +202,8 @@ impl CodingAgent {
             "omp" => Some(CodingAgent::Omp),
             "hermes" => Some(CodingAgent::Hermes),
             "dsh" => Some(CodingAgent::Dsh),
+            "antigravity" => Some(CodingAgent::Antigravity),
+            "zcode" => Some(CodingAgent::ZCode),
             _ => None,
         }
     }
@@ -199,6 +221,8 @@ pub const fn all_specs() -> [AgentSpec; CodingAgent::COUNT] {
         CodingAgent::Omp.spec(),
         CodingAgent::Hermes.spec(),
         CodingAgent::Dsh.spec(),
+        CodingAgent::Antigravity.spec(),
+        CodingAgent::ZCode.spec(),
     ]
 }
 
@@ -209,9 +233,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn registry_covers_all_ten_agents_with_unique_slugs() {
+    fn registry_covers_all_agents_with_unique_slugs() {
         let specs = all_specs();
-        assert_eq!(specs.len(), 10);
+        assert_eq!(specs.len(), 12);
 
         let mut slugs = HashSet::new();
         for (index, spec) in specs.iter().enumerate() {

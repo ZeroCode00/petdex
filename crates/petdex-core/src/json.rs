@@ -1,7 +1,9 @@
 use std::collections::BTreeMap;
 
+const MAX_NESTING_DEPTH: usize = 128;
+
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) enum JsonValue {
+pub enum JsonValue {
     Null,
     Bool(bool),
     Number(f64),
@@ -11,50 +13,50 @@ pub(crate) enum JsonValue {
 }
 
 impl JsonValue {
-    pub(crate) fn as_object(&self) -> Option<&BTreeMap<String, JsonValue>> {
+    pub fn as_object(&self) -> Option<&BTreeMap<String, JsonValue>> {
         match self {
             JsonValue::Object(map) => Some(map),
             _ => None,
         }
     }
 
-    pub(crate) fn as_array(&self) -> Option<&[JsonValue]> {
+    pub fn as_array(&self) -> Option<&[JsonValue]> {
         match self {
             JsonValue::Array(items) => Some(items),
             _ => None,
         }
     }
 
-    pub(crate) fn as_str(&self) -> Option<&str> {
+    pub fn as_str(&self) -> Option<&str> {
         match self {
             JsonValue::String(s) => Some(s.as_str()),
             _ => None,
         }
     }
 
-    pub(crate) fn as_bool(&self) -> Option<bool> {
+    pub fn as_bool(&self) -> Option<bool> {
         match self {
             JsonValue::Bool(b) => Some(*b),
             _ => None,
         }
     }
 
-    pub(crate) fn get(&self, key: &str) -> Option<&JsonValue> {
+    pub fn get(&self, key: &str) -> Option<&JsonValue> {
         self.as_object()?.get(key)
     }
 
-    pub(crate) fn get_str(&self, key: &str) -> Option<&str> {
+    pub fn get_str(&self, key: &str) -> Option<&str> {
         self.get(key)?.as_str()
     }
 
-    pub(crate) fn get_bool(&self, key: &str) -> Option<bool> {
+    pub fn get_bool(&self, key: &str) -> Option<bool> {
         self.get(key)?.as_bool()
     }
 }
 
-pub(crate) fn parse_json(input: &str) -> Result<JsonValue, String> {
+pub fn parse_json(input: &str) -> Result<JsonValue, String> {
     let mut parser = Parser::new(input);
-    let value = parser.parse_value()?;
+    let value = parser.parse_value(0)?;
     parser.skip_ws();
     if parser.pos != parser.bytes.len() {
         return Err(format!("unexpected trailing bytes at {}", parser.pos));
@@ -110,7 +112,10 @@ impl<'a> Parser<'a> {
         self.bytes.get(self.pos).copied()
     }
 
-    fn parse_value(&mut self) -> Result<JsonValue, String> {
+    fn parse_value(&mut self, depth: usize) -> Result<JsonValue, String> {
+        if depth > MAX_NESTING_DEPTH {
+            return Err("json nesting limit exceeded".to_string());
+        }
         self.skip_ws();
         let Some(b) = self.peek() else {
             return Err("unexpected end of json".to_string());
@@ -119,8 +124,8 @@ impl<'a> Parser<'a> {
             b'n' => self.parse_null(),
             b't' | b'f' => self.parse_bool(),
             b'"' => self.parse_string().map(JsonValue::String),
-            b'[' => self.parse_array(),
-            b'{' => self.parse_object(),
+            b'[' => self.parse_array(depth),
+            b'{' => self.parse_object(depth),
             b'-' | b'0'..=b'9' => self.parse_number(),
             other => Err(format!("unexpected byte {} at {}", other as char, self.pos)),
         }
@@ -208,7 +213,10 @@ impl<'a> Parser<'a> {
                         if self.pos + 4 > self.bytes.len() {
                             return Err("incomplete unicode escape".to_string());
                         }
-                        let hex = &self.input[self.pos..self.pos + 4];
+                        let hex = self
+                            .input
+                            .get(self.pos..self.pos + 4)
+                            .ok_or_else(|| "invalid unicode escape".to_string())?;
                         let code = u32::from_str_radix(hex, 16)
                             .map_err(|_| format!("invalid unicode escape '{}'", hex))?;
                         self.pos += 4;
@@ -230,7 +238,7 @@ impl<'a> Parser<'a> {
         Err("unterminated string".to_string())
     }
 
-    fn parse_array(&mut self) -> Result<JsonValue, String> {
+    fn parse_array(&mut self, depth: usize) -> Result<JsonValue, String> {
         self.pos += 1;
         self.skip_ws();
         let mut items = Vec::new();
@@ -239,7 +247,7 @@ impl<'a> Parser<'a> {
             return Ok(JsonValue::Array(items));
         }
         loop {
-            let item = self.parse_value()?;
+            let item = self.parse_value(depth + 1)?;
             items.push(item);
             self.skip_ws();
             match self.peek() {
@@ -255,7 +263,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn parse_object(&mut self) -> Result<JsonValue, String> {
+    fn parse_object(&mut self, depth: usize) -> Result<JsonValue, String> {
         self.pos += 1;
         self.skip_ws();
         let mut map = BTreeMap::new();
@@ -271,7 +279,7 @@ impl<'a> Parser<'a> {
                 return Err(format!("expected ':' at {}", self.pos));
             }
             self.pos += 1;
-            let value = self.parse_value()?;
+            let value = self.parse_value(depth + 1)?;
             map.insert(key, value);
             self.skip_ws();
             match self.peek() {
@@ -285,5 +293,22 @@ impl<'a> Parser<'a> {
                 _ => return Err(format!("expected ',' or '}}' at {}", self.pos)),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bounds_nested_json_values() {
+        let nested = |depth| format!("{}null{}", "[".repeat(depth), "]".repeat(depth));
+        assert!(parse_json(&nested(MAX_NESTING_DEPTH)).is_ok());
+        assert!(parse_json(&nested(MAX_NESTING_DEPTH + 1)).is_err());
+    }
+
+    #[test]
+    fn rejects_unicode_escapes_with_multibyte_digits() {
+        assert!(parse_json(r#""\u中文""#).is_err());
     }
 }
